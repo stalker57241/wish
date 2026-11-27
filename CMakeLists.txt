@@ -1,21 +1,21 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required ( VERSION 3.10 )
 
 
-project(wish LANGUAGES C)
+project ( wish LANGUAGES C )
 
-add_library(opt src/opt.c)
-target_include_directories(opt PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/opt>)
+add_library ( opt src/opt.c )
+target_include_directories ( opt PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/opt> )
 
-add_library(shell src/shell/display.c
+add_library ( shell src/shell/display.c
 	src/shell/frame.c
 	src/shell/catch.c
 )
-target_include_directories(shell PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/shell>)
-target_link_libraries(shell PUBLIC ncurses)
+target_include_directories ( shell PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/shell> )
+target_link_libraries ( shell PUBLIC ncurses )
 
-add_executable(${PROJECT_NAME}
+add_executable ( ${PROJECT_NAME}
 	src/main.c
 	src/modes.c
 )
-target_include_directories(${PROJECT_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>)
-target_link_libraries(${PROJECT_NAME} opt shell)
+target_include_directories ( ${PROJECT_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include> )
+target_link_libraries ( ${PROJECT_NAME} opt shell )

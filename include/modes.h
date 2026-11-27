@@ -9,6 +9,6 @@ struct _Mode_ {
 	const char* name;
 };
 
-const struct _Mode_* getModes( void );
+const struct _Mode_* getModes ( void );
 
 #endif /* _WISH_MODES_H */

@@ -6,8 +6,8 @@
 #include "opt.h"
 
 
-struct Options parseOptions(int argc, const char* const argv[argc])
+struct Options parseOptions ( int argc, const char* const argv [ argc] )
 {
 	
-	return (struct Options) { 0 };
+	return ( struct Options ) { 0 };
 }
