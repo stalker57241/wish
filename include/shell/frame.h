@@ -1,6 +1,10 @@
 #ifndef _SHELL_FRAME_H
 #define _SHELL_FRAME_H
 
+
+#include <sys/ioctl.h>
+
+
 #define ROW_MAJOR
 
 #if defined ( ROW_MAJOR )
@@ -8,14 +12,29 @@
 #else 
 #define IDX( x, y, width, height ) ( y ) + ( x ) * ( height )
 #endif
-struct shell_frame {
+typedef struct shell_frame {
 	const unsigned short width, height;
 	char buffer [ ];
-};
+} Frame;
+#ifdef __cplusplus
+extern "C" {
+#endif /*__cplusplus */
 
-struct shell_frame* spawnFrame ( unsigned short width, unsigned short height );
-void killFrame ( struct shell_frame* frame );
+Frame* spawnFrame ( unsigned short width, unsigned short height );
+void killFrame ( Frame* frame );
 
-void setCell ( struct shell_frame* frame, unsigned short x, unsigned short y, char chr );
-void frameClear ( struct shell_frame* frame );
+struct winsize frameMakeWinSize( struct shell_frame* frame);
+
+char frameGetCell ( struct shell_frame* frame, unsigned short x, unsigned short y );
+
+void frameSetCell ( Frame* frame, unsigned short x, unsigned short y, char chr );
+void frameSetLine(struct shell_frame* frame, unsigned short x, unsigned short y, char* line);
+
+void frameClear ( Frame* frame );
+int framePut ( Frame* frame, Frame* from, unsigned short offsetx, unsigned short offsety );
+
+#ifdef __cplusplus
+}
+#endif /*__cplusplus */
+
 #endif // !_SHELL_FRAME_H
