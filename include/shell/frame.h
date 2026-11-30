@@ -28,7 +28,7 @@ struct winsize frameMakeWinSize( struct shell_frame* frame);
 char frameGetCell ( struct shell_frame* frame, unsigned short x, unsigned short y );
 
 void frameSetCell ( Frame* frame, unsigned short x, unsigned short y, char chr );
-void frameSetLine(struct shell_frame* frame, unsigned short x, unsigned short y, char* line);
+void frameSetLine(struct shell_frame* frame, unsigned short x, unsigned short y, char* line, unsigned short len);
 
 void frameClear ( Frame* frame );
 int framePut ( Frame* frame, Frame* from, unsigned short offsetx, unsigned short offsety );

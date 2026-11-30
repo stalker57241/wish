@@ -43,19 +43,22 @@ void frameSetCell ( struct shell_frame* frame, unsigned short x, unsigned short 
 	if ( frame->width * frame->height < x * y ) return;
 	frame->buffer [ IDX ( x, y, frame->width, frame->height ) ] = chr;
 }
-void frameSetLine(struct shell_frame* frame, unsigned short x, unsigned short y, char* line)
+void frameSetLine(struct shell_frame* frame, unsigned short x, unsigned short y, char* line, unsigned short  len)
 {
-	if ( frame->width < x || frame->height < y ) return;
-	if ( frame->width * frame->height < x * y ) return;
-	long len = strlen( line );
-	if ( frame->width * frame->height < x * y + len) return;
+	if ( x > frame->width || y > frame->height ) return;
+	if ( x + len > frame->width) return;
+	// if ( frame->width * frame->height < x * y ) return;
+	// if ( frame->width * frame->height < x * y + len) return;
 	for (int i = 0; i < len; i++) {
 		frame->buffer [ IDX ( x + i, y, frame->width, frame->height )] = line [ i ] - ' ';
 	}
 }
 
 void frameClear ( struct shell_frame* frame ) {
-	memset ( frame->buffer, 0, frame->width * frame->height );
+	for (int i = 0; i < frame->width * frame->height; i++) {
+		frame->buffer[ i ] = '\0';
+	}
+	// memset ( frame->buffer, 0, frame->width * frame->height );
 }
 
 /*!

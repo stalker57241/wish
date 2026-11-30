@@ -15,5 +15,5 @@ const struct _Mode_* getModes ( void )
 }
 
 const char* getModeName ( int idx ) {
-	return modes [ idx].name;
+	return modes[idx].name;
 } 

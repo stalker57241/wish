@@ -17,18 +17,16 @@
 #include "shell/display.h"
 #include "escape.h"
 #include "shell/frame.h"
-
-#define ARGV_MAX 64
+#include "environment.h"
+#include "menubar.h"
 
 #define SEQUENCE_BUFFER_CAPACITY 32
 #define MAX(a, b) (a) > (b) ? (a) : (b)
 #define MIN(a, b) (a) < (b) ? (a) : (b)
 #define CLAMP(x, a, b) MIN(MAX(x, a), b)
 
-volatile int working = 1;
-int status = 0;
+struct environment env;
 
-static const char* argv[64];
 static struct {
 	struct process proc;
 	unsigned int out_open:1;
@@ -37,7 +35,6 @@ static struct {
 } runtime_state;
 
 extern struct _Mode_* modes;
-static int mode = 0;
 
 int __exit(int argc, char** argv);
 int __clear(int argc, char** argv);
@@ -59,28 +56,18 @@ static struct {
 };
 
 struct Options options;
-struct State {
-	bool escape:1;
-	bool bracket;
-} state;
-struct EscapeSequence {
+static struct EscapeSequence {
 	char* sequence, * ptr;
 	char terminal;
 } seq;
 
-Frame* frame = NULL;
-Frame* menubar = NULL;
-Frame* cmdframe = NULL;
-
 static FILE* buffer = NULL;
 static char* cmdbuff = NULL;
 
-static FILE* log = NULL;
-
-long length;
+static long length;
 void sig_proc ( int signal )
 {
-	working = 0;
+	env.working = 0;
 }
 
 bool isEscapeEnd(int chr) {
@@ -94,101 +81,147 @@ long parseNum(char* sequence, char** end) {
 }
 static void cursor_up(char** sequence) {
 	int x = 0, y = 0;
-	displayFrameGetCursor(frame, &x, &y);
+	displayFrameGetCursor(env.frames.frame, &x, &y);
 	long n = parseNum(*sequence, sequence);
 	if (0 < y - (n ? n : (n = 1))) {
-		displayFrameSetCursor(frame, x, y - n);
+		displayFrameSetCursor(env.frames.frame, x, y - n);
 	}
 }
 static void cursor_down(char** sequence) {
 	int x = 0, y = 0;
-	displayFrameGetCursor(frame, &x, &y);
+	displayFrameGetCursor(env.frames.frame, &x, &y);
 	long n = parseNum(*sequence, sequence);
-	if (y + (n ? n : (n = 1)) < frame->height) {
-		displayFrameSetCursor(frame, x, y + n);
+	if (y + (n ? n : (n = 1)) < env.frames.frame->height) {
+		displayFrameSetCursor(env.frames.frame, x, y + n);
 	}
 }
 static void cursor_forward(char** sequence) {
 	int x = 0, y = 0;
-	displayFrameGetCursor(frame, &x, &y);
+	displayFrameGetCursor(env.frames.frame, &x, &y);
 	long n = parseNum(*sequence, sequence);
-	if (x + (n ? n : (n = 1)) < frame->width) {
-		displayFrameSetCursor(frame, x + n, y);
+	if (x + (n ? n : (n = 1)) < env.frames.frame->width) {
+		displayFrameSetCursor(env.frames.frame, x + n, y);
 	}
 }
 static void cursor_back(char** sequence) {
 
 	int x = 0, y = 0;
-	displayFrameGetCursor(frame, &x, &y);
+	displayFrameGetCursor(env.frames.frame, &x, &y);
 	long n = parseNum(*sequence, sequence);
 	if (0 < x - (n ? n : (n = 1))) {
-		displayFrameSetCursor(frame, x - n, y );
+		displayFrameSetCursor(env.frames.frame, x - n, y );
 	}
 }
 static void cursor_next_line(char** sequence) {
 	long n = parseNum(*sequence, sequence);
 	while (n) {
-		displayFrameNextLine( frame );
+		displayFrameNextLine( env.frames.frame );
 		n--;
 	}
 }
 static void cursor_previous_line(char** sequence) {
 	int y = 0;
-	displayFrameGetCursor(frame, NULL, &y);
+	displayFrameGetCursor(env.frames.frame, NULL, &y);
 	long n = parseNum(*sequence, sequence);
-	if (y - (n ? n : (n = 1)) < frame->height) {
-		displayFrameSetCursor( frame, 0, y - n);
+	if (y - (n ? n : (n = 1)) < env.frames.frame->height) {
+		displayFrameSetCursor( env.frames.frame, 0, y - n);
 	}
 }
 static void cursor_horisontal_abs(char** sequence) {
 	int y = 0;
-	displayFrameGetCursor(frame, NULL, &y);
+	displayFrameGetCursor(env.frames.frame, NULL, &y);
 	long n = parseNum(*sequence, sequence);
-	displayFrameSetCursor(frame, MAX(n, frame->width), y);
+	displayFrameSetCursor(env.frames.frame, MAX(n, env.frames.frame->width), y);
 }
 static void cursor_position(char** sequence) {
-	long x = CLAMP(parseNum(*sequence, sequence), 1, frame->width) - 1;
-	long y = CLAMP(parseNum(*sequence, sequence), 1, frame->height) - 1;
+	long x = CLAMP(parseNum(*sequence, sequence), 1, env.frames.frame->width) - 1;
+	long y = CLAMP(parseNum(*sequence, sequence), 1, env.frames.frame->height) - 1;
 
-	displayFrameSetCursor(frame, x, y);
+	displayFrameSetCursor(env.frames.frame, x, y);
 }
 static void erase_data(char** sequence) {
 	long mode = parseNum(*sequence, sequence);
 	switch (mode) {
 	case 0:
-		frameClear ( frame );
+		frameClear ( env.frames.frame );
 		break;
 	case 1: {
-			for (int y = 0; y < frame->height; y++ ) {
-				for (int x = 0; x < frame->width; x++) {
-					displayFrameSetAt(frame, x, y, ' ');		
+			for (int y = 0; y < env.frames.frame->height; y++ ) {
+				for (int x = 0; x < env.frames.frame->width; x++) {
+					displayFrameSetAt(env.frames.frame, x, y, ' ');		
 				}
 			}
 		}
 		break;
 	case 2: default:
-		frameClear ( frame );
-		displayFrameSetCursor(frame, 0, 0);
+		frameClear ( env.frames.frame );
+		displayFrameSetCursor(env.frames.frame, 0, 0);
 		break;
 	}
 }
 static void erase_line(char** sequence)
 {
 	long line = parseNum(*sequence, sequence);
-	displayFrameClearLine( frame, line );
+	displayFrameClearLine( env.frames.frame, line );
 }
 static void select_graphic_rendition(char** sequence)
 {
-	char* ptr;
+	char* ptr = *sequence;
 	do {
-		long mode = parseNum(*sequence, &ptr);
+		long mode = parseNum(*sequence, sequence);
 		switch (mode) {
 		case 0:
-			attrset(0);
+			displayFrameSGRDisableAtCursor(frame, ~A_NORMAL);
+			attrset(A_NORMAL);
+			break;
+		case 1:
+			attron(A_BOLD);
+			break;
+		case 2:
+			attron(A_DIM);
+			break;
+		case 3:
+			attron(A_ITALIC);
+			break;
+		case 4:
+			attron(A_UNDERLINE);
+			break;
+		case 5: case 6:
+			attron(A_BLINK);
+			break;
+		case 7:
+			attron(A_REVERSE);
+			break;
+		case 8:
+			attron(A_INVIS);
+			break;
+		case 21:
+			attroff(A_BOLD);
+			break;
+		case 22:
+			attroff(A_DIM);
+			break;
+		case 23:
+			attroff(A_ITALIC);
+			break;
+		case 24:
+			attroff(A_UNDERLINE);
+			break;
+		case 25:
+			attroff(A_BLINK);
+			break;
+		case 27:
+			attroff(A_REVERSE);
+			break;
+		case 28:
+			attroff(A_INVIS);
+			break;
 		}
-		*sequence = ptr;
 	} while (*sequence != ptr);
-	
+}
+static void colorprep() {
+	start_color();
+	use_default_colors();
 }
 static void save_cursor_position(char** sequence) {}
 static void restore_cursor_position(char** sequence) {}
@@ -211,32 +244,28 @@ static void (*const additional_actions[])(char**) = {
 	[RESTORE_CURSOR_POSITION - SELECT_GRAPHIC_RENDITION] = restore_cursor_position,
 };
 static int isSupportedEscape(char terminal){
-	if (terminal == CURSOR_UP) 						return 0;
-	else if (terminal == CURSOR_DOWN) 				return 0;
+	if (terminal == CURSOR_UP) 				return 0;
+	else if (terminal == CURSOR_DOWN) 			return 0;
 	else if (terminal == CURSOR_FORWARD) 			return 0;
-	else if (terminal == CURSOR_BACK) 				return 0;
+	else if (terminal == CURSOR_BACK) 			return 0;
 	else if (terminal == CURSOR_NEXT_LINE) 			return 0;
 	else if (terminal == CURSOR_PREVIOUS_LINE) 		return 0;
-	else if (terminal == CURSOR_HORISONTAL_ABS) 	return 0;
+	else if (terminal == CURSOR_HORISONTAL_ABS) 		return 0;
 	else if (terminal == CURSOR_POSITION) 			return 0;
-	else if (terminal == ERASE_DATA) 				return 0;
-	else if (terminal == ERASE_LINE) 				return 0;
-	else if (terminal == SELECT_GRAPHIC_RENDITION) 	return 1;
+	else if (terminal == ERASE_DATA) 			return 0;
+	else if (terminal == ERASE_LINE) 			return 0;
+	else if (terminal == SELECT_GRAPHIC_RENDITION) 		return 1;
 	else if (terminal == SAVE_CURSOR_POSITION) 		return 1;
-	else if (terminal == RESTORE_CURSOR_POSITION) 	return 1;
-	else 											return -1;
+	else if (terminal == RESTORE_CURSOR_POSITION) 		return 1;
+	else 							return -1;
 }
 void parseEscape() {
 	int buffer = isSupportedEscape(seq.terminal);
 	seq.ptr = seq.sequence;
 	if ( buffer >= 0 ) {
-		((void (*const *const[])(char**)) {actions, additional_actions }
-			[buffer]
-		)[
-			seq.terminal - (buffer == 0 ? CURSOR_UP : SELECT_GRAPHIC_RENDITION)
-		](
-			&seq.ptr
-		);
+		((void (*const *const[])(char**)) {actions, additional_actions }[buffer])
+		[seq.terminal - (buffer == 0 ? CURSOR_UP : SELECT_GRAPHIC_RENDITION)]
+		(&seq.ptr);
 	}
 	if (seq.sequence) free(seq.sequence);
 	seq.sequence = NULL;
@@ -257,8 +286,8 @@ void escapeSeqPush(int chr) {
 		free(seq.sequence);
 		seq.sequence = NULL;
 		seq.ptr = NULL;
-		state.bracket = 0;
-		state.escape = 0;
+		env.state.bracket = 0;
+		env.state.escape = 0;
 		seq.terminal = '\0';
 	} else {
 		*seq.ptr++ = chr;
@@ -268,43 +297,45 @@ void escapeSeqPush(int chr) {
 	}
 }
 void logSet(Frame* frame, unsigned short x, unsigned short y, char* c) {
-	fprintf(log, "FRAME: x:%hd/%hd y:%hd/%hd: %c\n", x, frame->width, y, frame->height, *c + ' ');
-	fflush(log);
+	fprintf(env.log, "FRAME: x:%hd/%hd y:%hd/%hd: %c\n", x, env.frames.frame->width, y, env.frames.frame->height, *c + ' ');
+	fflush(env.log);
 }
 void moveCursorCmd(Frame* frame, unsigned short* cx, unsigned short* cy, char* c) {
-	if (*cx < frame->width) {
+	if (*cx < env.frames.frame->width) {
 		(*cx)++;
 		// fprintf(log, "cx: %hd\n", *cx);
 		// fflush(log);
 	}
 }
 void moveCursorFrame(Frame* frame, unsigned short* cx, unsigned short* cy, char* c) {
-	if (*cx < frame->width) {
+	if (*cx < env.frames.frame->width) {
 		(*cx)++;
 		// fprintf(log, "cx: %hd\n", *cx);
 		// fflush(log);
 	} else {
-		displayFrameNextLine( frame );
+		displayFrameNextLine( env.frames.frame );
 	}
 }
 static void menubarDraw(Frame* menubar) {
+	char* line = makeMenubar(&env);
 	frameClear(menubar);
-	frameSetLine(menubar, 0, 0, (char*) getModeName(mode));
-	// fprintf( log, "mode: %s\n", getModeName(mode));
+	frameSetLine(menubar, 0, 0, line, env.width);
+	free(line);
+	// fprintf( log, "mode: %s\n", getModeName(env.mode));
 }
 static void eraseCharAt(FILE* buffer, Frame* frame) {
 	int x = 0, y = 0;
-	displayFrameGetCursor(frame, &x, &y);
+	displayFrameGetCursor(env.frames.frame, &x, &y);
 	if (x > 0) {
-		// displayFrameSetCursor(frame, x - 1, y);
+		// displayFrameSetCursor(env.frames.frame, x - 1, y);
 		long length = ftell(buffer);
 		ftruncate(fileno(buffer), length - 1);
 		fseek(buffer, -1, SEEK_CUR);
 
-		displayFrameSetCursor(cmdframe, x - 1, y);
-		displayFrameSetAt(cmdframe, x, y, ' ');
+		displayFrameSetCursor(env.frames.cmdframe, x - 1, y);
+		displayFrameSetAt(env.frames.cmdframe, x, y, ' ');
 		// fprintf(log, "ERASE: x: %d, y: %d\n", x, y);
-		fflush(log);
+		fflush(env.log);
 	}
 }
 int hscroll(int key) {
@@ -348,13 +379,13 @@ int builtin(int mode, int argc, char** argv) {
 }
 int builtinargv(int argc, char* const argv[]) {
 	if (strcmp("exit", argv[0]) == 0) {
-		status = argc > 1 ? strtol(argv[1], NULL, 10) : 0;
-		working = 0;
+		env.status = argc > 1 ? strtol(argv[1], NULL, 10) : 0;
+		env.working = 0;
 		return 1;
 	}
 	else if (strcmp("clear", argv[0]) == 0 ) {
-		frameClear( frame );
-		displayFrameSetCursor(frame, 0, 0);
+		frameClear( env.frames.frame );
+		displayFrameSetCursor(env.frames.frame, 0, 0);
 		return 1;
 	}
 	else if ( strcmp("cd", argv[0]) == 0 ) {}
@@ -364,12 +395,12 @@ void mode_normal() {
 	int c = getch();
 	switch (c) {
 		case '!':
-			displayFrameSetAtCursor(cmdframe, '!');
-			mode = MODE_COMMAND;
+			displayFrameSetAtCursor(env.frames.cmdframe, '!');
+			env.mode = MODE_COMMAND;
 		break;
 		case ':':
-			displayFrameSetAtCursor(cmdframe, ':');
-			mode = MODE_ACTION;
+			displayFrameSetAtCursor(env.frames.cmdframe, ':');
+			env.mode = MODE_ACTION;
 	}
 }
 void mode_action() {
@@ -378,10 +409,10 @@ void mode_action() {
 		if (c == '\e') {
 			int next = getch();
 			if (next == ERR) {
-				fprintf(log, "ESCAPE\n");
-				frameClear(cmdframe);
-				displayFrameSetCursor(cmdframe, 0, 0);
-				mode = MODE_NORMAL;
+				fprintf(env.log, "ESCAPE\n");
+				frameClear(env.frames.cmdframe);
+				displayFrameSetCursor(env.frames.cmdframe, 0, 0);
+				env.mode = MODE_NORMAL;
 			}
 			else {
 				ungetch(next);
@@ -390,20 +421,20 @@ void mode_action() {
 		}
 		else if (isprint(c)) {
 			fputc(c, buffer);
-			displayFrameSetAtCursor(cmdframe, c);
+			displayFrameSetAtCursor(env.frames.cmdframe, c);
 		}
 		switch (c) {
 		case 127: case KEY_BACKSPACE: {
-			eraseCharAt(buffer, cmdframe);
-			if (frameGetCell(cmdframe, 0, 0) == ' ') {
-				mode = MODE_NORMAL;
+			eraseCharAt(buffer, env.frames.cmdframe);
+			if (frameGetCell(env.frames.cmdframe, 0, 0) == ' ') {
+				env.mode = MODE_NORMAL;
 			}
 		}
 			break;
 		case '\n': case KEY_ENTER:
 			
-			frameClear( cmdframe );
-			displayFrameSetCursor(cmdframe, 0, 0);
+			frameClear( env.frames.cmdframe );
+			displayFrameSetCursor(env.frames.cmdframe, 0, 0);
 			length = ftell(buffer);
 			rewind(buffer);
 
@@ -412,15 +443,15 @@ void mode_action() {
 				fread(cmdbuff, 1, length, buffer);
 				cmdbuff[length] = '\0';
 				char* argvbuff = NULL;
-				int argc = sepprompt(cmdbuff, argv, &argvbuff);
-				builtin(mode, argc, (char**) argv);
+				int argc = sepprompt(cmdbuff, env.argv, &argvbuff);
+				builtin(env.mode, argc, (char**) env.argv);
 				free(cmdbuff);
 				if (argvbuff) free(argvbuff);
 				cmdbuff = NULL;
 			}
 			fclose(buffer);
 			buffer = tmpfile();
-			mode = MODE_NORMAL;
+			env.mode = MODE_NORMAL;
 			break;
 		}
 	}
@@ -432,9 +463,9 @@ void mode_command() {
 		if (c == '\e') {
 			int next = getch();
 			if (next == ERR) {
-				frameClear(cmdframe);
-				displayFrameSetCursor(cmdframe, 0, 0);
-				mode = MODE_NORMAL;
+				frameClear(env.frames.cmdframe);
+				displayFrameSetCursor(env.frames.cmdframe, 0, 0);
+				env.mode = MODE_NORMAL;
 			}
 			else {
 				ungetch(next);
@@ -444,18 +475,18 @@ void mode_command() {
 		}
 		else if (isprint(c)) {
 			fputc(c, buffer);
-			displayFrameSetAtCursor(cmdframe, c);
+			displayFrameSetAtCursor(env.frames.cmdframe, c);
 		}
 		switch (c) {
 		case 127: case KEY_BACKSPACE:
-			eraseCharAt(buffer, cmdframe);
-			if (frameGetCell(cmdframe, 0, 0) == ' ') {
-				mode = MODE_NORMAL;
+			eraseCharAt(buffer, env.frames.cmdframe);
+			if (frameGetCell(env.frames.cmdframe, 0, 0) == ' ') {
+				env.mode = MODE_NORMAL;
 			}
 			break;
 		case '\n': case KEY_ENTER:
-			frameClear( cmdframe );
-			displayFrameSetCursor(cmdframe, 0, 0);
+			frameClear( env.frames.cmdframe );
+			displayFrameSetCursor(env.frames.cmdframe, 0, 0);
 			length = ftell(buffer);
 			rewind(buffer);
 
@@ -465,19 +496,19 @@ void mode_command() {
 				cmdbuff[length] = '\0';
 				int status = 0;
 				char* pline = NULL;
-				int argc = sepprompt(cmdbuff, argv, &pline);
-				if (builtin(mode, argc, (char**) argv) == 0) {
+				int argc = sepprompt(cmdbuff, env.argv, &pline);
+				if (builtin(env.mode, argc, (char**) env.argv) == 0) {
 					goto done;
 				}
-				status = execute(&runtime_state.proc, frameMakeWinSize(frame), argc, (char**) argv);
+				status = execute(&runtime_state.proc, frameMakeWinSize(env.frames.frame), argc, (char**) env.argv);
 		done:	free(cmdbuff);
 				if (pline) free(pline);
 				cmdbuff = NULL;
 				if (status) {
 					runtime_state.active = runtime_state.err_open = runtime_state.out_open = 1;
-					mode = MODE_RUNTIME;
+					env.mode = MODE_RUNTIME;
 				} else {
-					mode = MODE_NORMAL;
+					env.mode = MODE_NORMAL;
 				}
 			}
 			fclose(buffer);
@@ -488,50 +519,50 @@ void mode_command() {
 }
 
 static void printchr(int c) {
-	fprintf(log, "printchr: '%#X' ('%c')\n", c, c);
-	fflush(log);
+	fprintf(env.log, "printchr: '%#X' ('%c')\n", c, c);
+	fflush(env.log);
 	if ( c == '\n' ) {
-		state.escape = 0;
-		state.bracket = 0;
-		displayFrameNextLine( frame );
+		env.state.escape = 0;
+		env.state.bracket = 0;
+		displayFrameNextLine( env.frames.frame );
 		displaySwapBuffers ( );
 	}
 	else if (c == '\t' ) {
 		int x = 0;
 		do {
-			displayFrameGetCursor(frame, &x, NULL);
-			displayFrameSetAtCursor(frame, ' ');
+			displayFrameGetCursor(env.frames.frame, &x, NULL);
+			displayFrameSetAtCursor(env.frames.frame, ' ');
 		} while (x % 8 != 0);
 	}
 	else if ( c == '\r') {
-		state.escape = 0;
-		state.bracket = 0;
+		env.state.escape = 0;
+		env.state.bracket = 0;
 		int y = 0;
-		displayFrameGetCursor(frame, NULL, &y);
-		displayFrameSetCursor(frame, 0, y);
+		displayFrameGetCursor(env.frames.frame, NULL, &y);
+		displayFrameSetCursor(env.frames.frame, 0, y);
 	}
 	else if ( c == '\e') {
-		state.escape = 1;
+		env.state.escape = 1;
 	}
-	else if ( state.escape && state.bracket ) {
+	else if ( env.state.escape && env.state.bracket ) {
 		escapeSeqPush(c);
 	}
-	else if ( state.escape ) {
+	else if ( env.state.escape ) {
 		if (c == '[') {
-			state.bracket = 1;
+			env.state.bracket = 1;
 		}
 		else {
-			state.escape = 0;
+			env.state.escape = 0;
 		}
 	}
 	else if ( isprint ( c )) {
-		displayFrameSetAtCursor ( frame, c );
+		displayFrameSetAtCursor ( env.frames.frame, c );
 	}
 }
 void mode_runtime() {
 	static void (*old_sigint)(int) = NULL;
 	if (!runtime_state.active) {
-		mode = MODE_NORMAL;
+		env.mode = MODE_NORMAL;
 		return;
 	}
 	old_sigint = signal(SIGINT, SIG_IGN);
@@ -577,32 +608,39 @@ void mode_runtime() {
 		close(runtime_state.proc.err);
 		runtime_state.active = 0;
 		if (old_sigint) signal(SIGINT, old_sigint);
-		mode = MODE_NORMAL;
+		env.mode = MODE_NORMAL;
 	} else if (!status[0] && !status[1]) {
 		napms(10);
 	}
 }
 int main ( int argc, const char* const argv [ ] ) {
-	status = 0;
-	log = fopen("log", "w");
+	strcpy(env.path, getenv("PWD"));
+	env.mode = MODE_NORMAL;
+	env.working = 1;
+	env.status = 0;
+	env.log = fopen(".log", "w");
 	signal ( SIGINT, sig_proc );
 	buffer = tmpfile();
 	options = parseOptions ( argc, argv );
 
 	displayInit ( );
-	frame = displaySpawnFrame(0, 0, COLS, LINES - 2);
-	menubar = displaySpawnFrame(0, LINES -2, COLS, 1);
-	cmdframe = displaySpawnFrame(0, LINES - 1, COLS, 1);
-	displayFrameSetActive(cmdframe);
-	displayFrameSetCallback(frame, DISPLAY_FRAME_ON_SET_CELL_CURSOR, moveCursorFrame);
-	displayFrameSetCallback(cmdframe, DISPLAY_FRAME_ON_SET_CELL_CURSOR, moveCursorCmd);
-	displayFrameSetCallback(frame, DISPLAY_FRAME_ON_SET_CELL, logSet);
-	while ( working ) {
+	colorprep( );
+	env.width = COLS;
+	env.height = LINES;
+	env.frames.frame = displaySpawnFrame(0, 0, COLS, LINES - 2);
+	env.frames.menubar = displaySpawnFrame(0, LINES -2, COLS, 1);
+	env.frames.cmdframe = displaySpawnFrame(0, LINES - 1, COLS, 1);
+	displayFrameSetActive(env.frames.cmdframe);
+	displayFrameSetCallback(env.frames.frame, DISPLAY_FRAME_ON_SET_CELL_CURSOR, moveCursorFrame);
+	displayFrameSetCallback(env.frames.cmdframe, DISPLAY_FRAME_ON_SET_CELL_CURSOR, moveCursorCmd);
+	displayFrameSetCallback(env.frames.frame, DISPLAY_FRAME_ON_SET_CELL, logSet);
+
+	while ( env.working ) {
 		if ( displayChanged ( ) ) {
 			displayClear ( );
 		}
-		menubarDraw(menubar);
-		switch (mode) {
+		menubarDraw(env.frames.menubar);
+		switch (env.mode) {
 		case MODE_NORMAL:
 			mode_normal();
 			break;
@@ -621,6 +659,6 @@ int main ( int argc, const char* const argv [ ] ) {
 	}
 	if ( buffer ) fclose ( buffer );
 	displayTerminate ( );
-	fclose(log);
-	return status;
+	fclose(env.log);
+	return env.status;
 }

@@ -16,6 +16,7 @@ static int tick = 128;
 
 
 static struct FrameNode {
+	Frame* sgr;
 	Frame* frame;
 	unsigned short x , y;
 	unsigned short cursorx, cursory;
@@ -143,7 +144,7 @@ void displayFrameNextLine ( Frame* frame )
 		}
 	}
 }
-void displayFrameClearLine( Frame* frame, int _y )
+void displayFrameClearLine( Frame* frame, unsigned short _y )
 {
 	struct FrameNode* node = getFrameNode(frame);
 	if (node) {
@@ -160,10 +161,15 @@ void displayFrameClearLine( Frame* frame, int _y )
 	}
 }
 
-Frame* displaySpawnFrame(int offx, int offy, int w, int h)
-{
+Frame* displaySpawnFrame(
+	unsigned short offx, 
+	unsigned short offy, 
+	unsigned short w, 
+	unsigned short h
+) {
 	struct FrameNode* node = calloc(1, sizeof(struct FrameNode));
 	node->frame = spawnFrame(w, h);
+	node->sgr = spawnFrame(w, h);
 	node->x = offx;
 	node->y = offy;
 	node->onset = NULL;
@@ -198,7 +204,7 @@ void displayFrameSetCallback(Frame* frame, enum DisplayFrameCallback callback, v
 		fprintf( stderr, "Failed to setup callback. Callback slot not found.");
 	}
 }
-void displayFrameGetCursor(Frame* frame, int* cx, int* cy)
+void displayFrameGetCursor(Frame* frame, unsigned short* cx, unsigned short* cy)
 {
 	struct FrameNode* node = getFrameNode(frame);
 	if (node) {
@@ -206,7 +212,7 @@ void displayFrameGetCursor(Frame* frame, int* cx, int* cy)
 		if (cy) *cy = node->cursory;
 	}
 }
-void displayFrameSetCursor(Frame* frame, int cx, int cy)
+void displayFrameSetCursor(Frame* frame, unsigned short cx, unsigned short cy)
 {
 	struct FrameNode* node = getFrameNode(frame);
 	if (node) {
@@ -229,7 +235,7 @@ void displayFrameSetAtCursor(Frame* frame, char c)
 	}
 }
 
-void displayFrameSetAt(Frame* frame, int x, int y, char c)
+void displayFrameSetAt(Frame* frame, unsigned short x, unsigned short y, char c)
 {
 	struct FrameNode* node = getFrameNode(frame);
 	if (node) {
@@ -240,5 +246,21 @@ void displayFrameSetAt(Frame* frame, int x, int y, char c)
 			y,
 			frame->buffer + IDX(node->cursorx, node->cursory, node->frame->width, node->frame->height)
 		);
+	}
+}
+
+void displayFrameSGREnableAtCursor(Frame* frame, attr_t bitfield)
+{
+	struct FrameNode* node = getFrameNode(frame);
+	if (node) {
+		node->sgr->buffer[IDX(node->cursorx, node->cursory, node->sgr->width, node->sgr->height)] |= bitfield;
+	}
+}
+
+void displayFrameSGRDisableAtCursor(Frame* frame, attr_t bitfield)
+{
+	struct FrameNode* node = getFrameNode(frame);
+	if (node) {
+		node->sgr->buffer[IDX(node->cursorx, node->cursory, node->sgr->width, node->sgr->height)] &= ~bitfield;
 	}
 }

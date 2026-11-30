@@ -19,7 +19,7 @@ void displayFrameWind ( Frame* frame );
 void displayFrameNextLine ( Frame* frame );
 void displayReset ( void );
 
-void displayFrameClearLine( Frame* frame, int y );
+void displayFrameClearLine( Frame* frame, unsigned short y );
 
 enum DisplayFrameCallback {
     /*! callback view: `void (*onset)(Frame* frame, int* cx, int* cy)` */
@@ -27,16 +27,24 @@ enum DisplayFrameCallback {
     DISPLAY_FRAME_ON_SET_CELL_CURSOR,
 };
 
-Frame* displaySpawnFrame(int offx, int offy, int w, int h);
+Frame* displaySpawnFrame(
+    unsigned short offx, 
+    unsigned short offy, 
+    unsigned short w, 
+    unsigned short h
+);
 void displayFrameSetActive( Frame* frame);
 
 void displayFrameSetCallback(Frame* frame, enum DisplayFrameCallback callback, void* cbk);
 
-void displayFrameGetCursor(Frame* frame, int* cx, int* cy);
-void displayFrameSetCursor(Frame* frame, int cx, int cy);
+void displayFrameGetCursor(Frame* frame, unsigned short* cx, unsigned short* cy);
+void displayFrameSetCursor(Frame* frame, unsigned short cx, unsigned short cy);
 
-void displayFrameSetAt(Frame* frame, int x, int y, char c);
+void displayFrameSetAt(Frame* frame, unsigned short x, unsigned short y, char c);
 void displayFrameSetAtCursor(Frame* frame, char c);
+
+void displayFrameSGREnableAtCursor(Frame* frame, attr_t bitfield);
+void displayFrameSGRDisableAtCursor(Frame* frame, attr_t bitfield);
 #ifdef __cplusplus
 }
 #endif /*__cplusplus */
