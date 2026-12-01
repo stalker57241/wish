@@ -1,7 +1,10 @@
 #ifndef _SHELL_DISPLAY_H
 #define _SHELL_DISPLAY_H
 
+#include <ncurses.h>
+
 #include "frame.h"
+
 
 #ifdef __cplusplus
 extern "C" {

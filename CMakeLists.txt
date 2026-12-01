@@ -18,6 +18,8 @@ add_executable ( ${PROJECT_NAME}
 	src/execute.c
 	src/builtin.c
 	src/menubar.c
+	src/environment.c
+	src/escape.c
 )
 target_include_directories ( ${PROJECT_NAME} PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include> )
 target_link_libraries ( ${PROJECT_NAME} opt shell )

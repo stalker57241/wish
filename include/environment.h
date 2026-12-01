@@ -29,4 +29,6 @@ struct environment {
 	FILE* log;
 };
 
+void changeDir(struct environment* env, char* dir);
+
 #endif // !_ENVIRONMENT_H

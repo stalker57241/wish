@@ -3,6 +3,7 @@
 #include "shell/frame.h"
 #include "shell/display.h"
 #include "environment.h"
+#include "builtin.h"
 
 extern struct environment env;
 

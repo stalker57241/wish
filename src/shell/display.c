@@ -56,7 +56,6 @@ static int getFrameIndex(Frame* frame)
 	}
 	return idx;
 }
-
 int displayInit ( void )
 {
 	window = initscr ( );
@@ -64,6 +63,8 @@ int displayInit ( void )
 	curs_set(1);
 	keypad( window, FALSE );
 	nodelay ( window, TRUE );
+	start_color();
+	use_default_colors();
 	height = LINES;
 	screen_frame = spawnFrame ( COLS, LINES );
 	return 1;
